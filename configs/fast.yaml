@@ -24,7 +24,6 @@ size: 224                    # training / eval resolution the images are resized
 height: 224                    # which prepared folder to read: data/images_h224/, built with
                                # `uv run python prepare.py --source <archive> --height 224`
 image_dir: null               # override the folder outright. Point it at the unzipped
-crops: crops_s224_clahe
                                # archive's `train/` folder to train on the full-size originals
                                # with no preparation step -- correct, but about 30x more CPU
                                # per epoch spent decoding. Not part of the run key: it says
@@ -33,6 +32,12 @@ epochs: 10
 batch_size: 128
 lr: 0.0001
 weight_decay: 0.0001
+#cb_beta: 0.9999
+crops: crops_s224_conf02
+#randaugment: [2, 9]
+bg_swap:
+  cameras: target
+  p: 0.5
 
 amp: true                      # bf16 autocast via torch.amp -- NOT optional in practice:
                                 # resnet50 batches at 224 or 448 do not fit on a 10 GB card

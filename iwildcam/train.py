@@ -251,7 +251,30 @@ def run_fold(cfg: dict) -> dict:
     opt = torch.optim.AdamW(param_groups(model, cfg), lr=cfg["lr"],
                             weight_decay=cfg.get("weight_decay", 1e-4))
     sched = lr_schedule(opt, cfg, cfg["epochs"] * len(loaders["train"]))
-    crit = nn.CrossEntropyLoss(label_smoothing=cfg.get("label_smoothing", 0.0))
+    # 1. Calculate exact class frequencies dynamically from the training split
+    train_y = task.y[fold["train"]]
+    class_counts = np.bincount(train_y, minlength=task.n_classes)
+
+    # 2. Get beta from your config file
+    beta = cfg.get("cb_beta", 0.9999)
+
+    # 3. Calculate the effective number of samples and weights
+    # Adding a tiny epsilon to prevent division by zero if a class has 0 training samples
+    effective_num = 1.0 - np.power(beta, class_counts)
+    effective_num = np.where(effective_num == 0, 1.0, effective_num)
+    weights = (1.0 - beta) / effective_num
+
+    # 4. Normalize the weights so their sum equals the total number of classes
+    weights = weights / np.sum(weights) * task.n_classes
+    
+    # Move to the correct device (GPU) so it matches your model and batches
+    class_weights_tensor = torch.tensor(weights, dtype=torch.float32).to(device)
+
+    # 5. Inject the weights into PyTorch's native CrossEntropyLoss
+    crit = nn.CrossEntropyLoss(
+        weight=class_weights_tensor,
+        label_smoothing=cfg.get("label_smoothing", 0.0)
+    )
 
     best, best_state = {"macro_f1_present": -1.0}, None
     hist = []
