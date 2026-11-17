@@ -1,5 +1,8 @@
 # 🐆 Species classification on camera trap imagery
 
+> [!IMPORTANT]
+> **Group B: [how we run experiments, and our progress chart → `experiments/`](experiments/README.md)**
+
 ![Eight camera-trap photographs, one per species, each labelled with its species name and camera id](assets/species_gallery.jpg)
 
 ---
@@ -78,6 +81,17 @@ Once the data is prepared:
 ```bash
 uv run python -m iwildcam.train --config configs/reference.yaml
 ```
+
+To compare dense SWAD checkpoint averaging with the matched fast baseline on three
+seeds, run:
+
+```bash
+uv run --extra wandb python -m iwildcam.train --config configs/fast.yaml --seeds 0,1,2 --wandb
+uv run --extra wandb python -m iwildcam.train --config configs/swad.yaml --seeds 0,1,2
+```
+
+Use the validation macro F1 for this experiment; leave the test split for milestones as
+described in [`experiments/`](experiments/README.md).
 
 Each finished run appends one line to `results/runs.jsonl`. Once you have a few, flatten
 them into tables you can plot and compare:

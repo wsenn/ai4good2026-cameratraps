@@ -1,0 +1,50 @@
+# SWAD checkpoint averaging experiment, matched to configs/fast.yaml.
+#
+# SWAD (Cha et al., NeurIPS 2021) samples parameters after every optimizer step and
+# averages the validation-loss valley. Compare this config with fast.yaml using the same
+# seeds; validation macro F1 is the selection metric for the experiment report.
+
+split: official_ood
+seed: 0
+
+model: resnet18
+pretrained: true
+model_kwargs:
+  dropout: 0.0
+  freeze_bn: false
+
+min_per_camera: 10
+min_cameras: 5
+
+size: 224
+height: 224
+image_dir: null
+epochs: 10
+batch_size: 128
+lr: 0.0001
+weight_decay: 0.0001
+
+# Paper defaults. Parameters are sampled every optimizer step; validation chooses one
+# averaged segment every 100 steps. Once six consecutive losses exceed the detected
+# valley by 30%, training stops early and those overfit segments are discarded.
+swad:
+  enabled: true
+  checkpoint_steps: 100
+  n_converge: 3
+  n_tolerance: 6
+  tolerance_ratio: 0.3
+  bn_update_steps: 500
+
+amp: true
+num_workers: 8
+device: null
+verbose: true
+pred_dir: results/preds
+log_dir: logs
+
+wandb: false
+wandb_project: ai4good-iwildcam
+crops: crops_s224_conf02
+randaugment: [2, 9]
+cb_beta: 0.999
+ckpt_dir: /zfs/ai4good/groups/camera-traps/groupB/wisenn/modelC/ckpt
