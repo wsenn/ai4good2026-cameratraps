@@ -7,7 +7,8 @@ shared = [json.loads(l) for l in open("/zfs/ai4good/groups/camera-traps/groupB/a
 def get(swad, split, seed):
     for r in reversed(mine):
         c = r["config"]
-        if c.get("cb_beta") == B and bool((c.get("swad") or {}).get("enabled")) == swad and r["split"] == split and r["seed"] == seed:
+        if (c.get("cb_beta") == B and bool((c.get("swad") or {}).get("enabled")) == swad and r["split"] == split
+                and r["seed"] == seed and r["model"] == "resnet18" and not c.get("train_subset")):
             return r, "modelC"
     if not swad:
         for r in reversed(shared):
