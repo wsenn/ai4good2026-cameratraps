@@ -82,12 +82,11 @@ Once the data is prepared:
 uv run python -m iwildcam.train --config configs/reference.yaml
 ```
 
-To compare dense SWAD checkpoint averaging with the matched fast baseline on three
-seeds, run:
+To compare dense SWAD checkpoint averaging with the reference baseline at seed 2, run:
 
 ```bash
-uv run --extra wandb python -m iwildcam.train --config configs/fast.yaml --seeds 0,1,2 --wandb
-uv run --extra wandb python -m iwildcam.train --config configs/swad.yaml --seeds 0,1,2
+uv run python -m iwildcam.train --config configs/reference.yaml --seed 2
+uv run python -m iwildcam.train --config configs/swad.yaml
 ```
 
 Use the validation macro F1 for this experiment; leave the test split for milestones as
