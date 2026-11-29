@@ -257,6 +257,9 @@ def run_fold(cfg: dict) -> dict:
     if cfg.get("crops"):          # MegaDetector box crops instead of full frames
         task = crop_task(task, cfg["split"], cfg["crops"])
     fold = load_fold(task, cfg["split"])
+    if cfg.get("train_subset"):   # camera-count experiment: fewer cameras / rows in train
+        from .subset import subset_train
+        fold["train"] = subset_train(task, fold["train"], seed=cfg["seed"], **cfg["train_subset"])
 
     model_kwargs = dict(cfg.get("model_kwargs", {}))
     if model_kwargs.get("zeroshot_head"):
