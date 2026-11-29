@@ -138,8 +138,12 @@ iwildcam/            the code you will modify
   data.py            task loading, the class filter, the two folds, image reading
   models.py          ResNetClassifier, features(), logits()
   train.py           training loop, evaluation, CLI
+  contrastive.py     SupCon term (config `supcon`) and class-balanced weights (`cb_beta`)
   train_utils.py     run keys, per-run log file, W&B, resume, config reading
   summarise.py       flattens your runs into CSVs to analyse
+  posthoc.py         flip TTA, sequence / burst averaging (over boxed frames for box models)
+  burstpost.py       weighted burst averaging for box models, weights chosen on val;
+                     scores on all test bursts and without multi-species bursts
 configs/             fast.yaml (resnet18 @224, iterate) and reference.yaml (resnet50 @448, report)
 tests/               the protocol as assertions — keep it green
 notebooks/           a guided tour of the data and the splits

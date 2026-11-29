@@ -36,6 +36,7 @@ from sklearn.metrics import accuracy_score, f1_score
 
 from torch.utils.data import DataLoader
 
+from .contrastive import BATCHES, cb_weights, projection_head, supcon
 from .data import (BackgroundSwapDataset, ImageDataset, build_transform, class_texts, crop_task,
                    image_dir_for, load_fold, load_task, make_loaders)
 from .models import build_model
@@ -227,7 +228,7 @@ def run_fold(cfg: dict) -> dict:
     # Normalise with the backbone's own constants (ImageNet's for ResNets, as before).
     size = cfg.get("size", 448)
     train_tf = build_transform(size, True, model.mean, model.std, cfg.get("randaugment"),
-                               cfg.get("grayscale", 0.0))
+                               cfg.get("grayscale", 0.0), cfg.get("lowres"))
     train_ds = None
     if cfg.get("bg_swap"):        # paste the crops onto empty frames
         bs = cfg["bg_swap"]       # target: the val + test cameras'; train: the train cameras'
@@ -238,6 +239,16 @@ def run_fold(cfg: dict) -> dict:
     loaders = make_loaders(task, fold, cfg["batch_size"], size, cfg.get("num_workers", 8),
                            train_tf, build_transform(size, False, model.mean, model.std),
                            train_ds)
+    con = cfg.get("supcon")       # SupCon on features(), with batches built for it
+    if con:
+        assert cfg.get("accum_steps", 1) == 1, "SupCon needs the whole batch in one pass"
+        ds = loaders["train"].dataset
+        batches = BATCHES[con["batches"]](ds.y, ds.d, task.classes, cfg["batch_size"],
+                                          len(loaders["train"]), cfg["seed"])
+        workers = cfg.get("num_workers", 8)
+        loaders["train"] = DataLoader(ds, batch_sampler=batches, num_workers=workers,
+                                      pin_memory=True, persistent_workers=workers > 0)
+        proj = projection_head(model.d_feat).to(device)
     print(f"{task.summary()}\nfold {cfg['split']}: "
           + "  ".join(f"{k}={len(v):,}" for k, v in fold.items()), flush=True)
     log = wandb_run(cfg)
@@ -248,14 +259,25 @@ def run_fold(cfg: dict) -> dict:
                                                                   model.std), cfg, device, amp)
         init_head = {k: v.detach().cpu().clone() for k, v in model.head.state_dict().items()}
 
-    opt = torch.optim.AdamW(param_groups(model, cfg), lr=cfg["lr"],
-                            weight_decay=cfg.get("weight_decay", 1e-4))
+    groups = param_groups(model, cfg)
+    if con:                       # the projection head: lr 1e-3, no weight decay
+        if not isinstance(groups, list):
+            groups = [{"params": list(groups)}]
+        groups.append({"params": proj.parameters(), "lr": 1e-3, "weight_decay": 0.0})
+    opt = torch.optim.AdamW(groups, lr=cfg["lr"], weight_decay=cfg.get("weight_decay", 1e-4))
     sched = lr_schedule(opt, cfg, cfg["epochs"] * len(loaders["train"]))
-    crit = nn.CrossEntropyLoss(label_smoothing=cfg.get("label_smoothing", 0.0))
+    class_weight = None
+    if cfg.get("cb_beta"):        # class-balanced cross-entropy
+        counts = np.bincount(task.y[fold["train"]], minlength=task.n_classes)
+        class_weight = torch.tensor(cb_weights(counts, cfg["cb_beta"]), dtype=torch.float32,
+                                    device=device)
+    crit = nn.CrossEntropyLoss(weight=class_weight,
+                               label_smoothing=cfg.get("label_smoothing", 0.0))
 
     best, best_state = {"macro_f1_present": -1.0}, None
     hist = []
     verbose = cfg.get("verbose", True)
+    accum = cfg.get("accum_steps", 1)     # micro-batches per step: same update, less memory
     for epoch in range(1, cfg["epochs"] + 1):
         epoch_started = time.time()
         model.train()
@@ -265,10 +287,19 @@ def run_fold(cfg: dict) -> dict:
         for xb, yb, domain in bar:
             xb = xb.to(device, non_blocking=True)
             yb = yb.to(device, non_blocking=True)
-            with torch.autocast("cuda", dtype=AMP_DTYPE, enabled=amp):
-                loss = crit(model(xb), yb)
+            domain = domain.to(device, non_blocking=True)
             opt.zero_grad(set_to_none=True)
-            loss.backward()
+            loss = 0.0
+            for xc, yc, dc in zip(xb.chunk(accum), yb.chunk(accum), domain.chunk(accum)):
+                with torch.autocast("cuda", dtype=AMP_DTYPE, enabled=amp):
+                    feats = model.features(xc)
+                    part = crit(model.logits(feats), yc)
+                    if con:
+                        cam = dc if con["batches"] == "camera" else None
+                        part = part + con["weight"] * supcon(proj(feats), yc, con["tau"], cam)
+                    part = part * (len(yc) / len(yb))
+                part.backward()
+                loss += part.detach()
             if cfg.get("grad_clip"):
                 nn.utils.clip_grad_norm_(model.parameters(), cfg["grad_clip"])
             opt.step()
