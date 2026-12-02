@@ -7,7 +7,11 @@ PY = "/zfs/ai4good/groups/camera-traps/groupB/ai4good2026-cameratraps/.venv/bin/
 PAR = int(sys.argv[1]); jobs = [j.split(":") for j in sys.argv[2:]]
 def out(*c): return subprocess.run(c, capture_output=True, text=True).stdout.split()
 def free_mb(): return 46068 - int(out("nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits")[0])
-def live(): return len(out("pgrep", "-u", os.environ["USER"], "-f", "iwildcam.train --config"))
+def live():   # main processes only: the data loader workers are children with the same command line
+    rows = [l.split(None, 2) for l in subprocess.run(["ps", "-u", os.environ["USER"], "-o", "pid=,ppid=,args="],
+            capture_output=True, text=True).stdout.splitlines() if "iwildcam.train --config" in l]
+    pids = {r[0] for r in rows}
+    return sum(r[1] not in pids for r in rows)
 while jobs:
     if live() < PAR and free_mb() > 15000:
         n, s, seed = jobs.pop(0); log = R / f"run/std/{n}_{s}_seed{seed}.log"
