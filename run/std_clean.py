@@ -2,7 +2,7 @@
 Clean test = the multi-species bursts removed (lists of the team's filtered_test folders).
 Per burst = one prediction per burst (burst mean), truth = the most frequent species of the burst.
 Writes run/std_probs/<name>_<split>.npz and run/std_clean.json."""
-import json, sys
+import json, os, sys
 from pathlib import Path
 import numpy as np, pandas as pd, torch
 from sklearn.metrics import f1_score
@@ -51,7 +51,7 @@ def main():
                 except FileNotFoundError as e: print("missing", name, split, flush=True); continue
                 tf = build_transform(cfg["size"], False, model.mean, model.std); ps = []
                 with torch.inference_mode():
-                    for xb, _, _ in DataLoader(ImageDataset(task, idx, tf), batch_size=128, num_workers=8):
+                    for xb, _, _ in DataLoader(ImageDataset(task, idx, tf), batch_size=int(os.environ.get("STD_BS", 128)), num_workers=8):
                         ps.append(model(xb.to(dev)).float().softmax(1).cpu())
                 p = torch.cat(ps).numpy().astype(np.float64)
                 np.savez_compressed(f, p=p.astype(np.float32), image_id=df["image_id"].to_numpy().astype(str))
