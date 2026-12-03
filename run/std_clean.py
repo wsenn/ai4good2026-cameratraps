@@ -28,20 +28,23 @@ def scores(p, y, burst, has_box, multi):
             "full_frame_single": f1(y, p.argmax(1)), "full_frame_burst": f1(y, bp[inv]), "full_perburst": f1(bt, bp),
             "clean_frame_single": f1(y[keep], p.argmax(1)[keep]), "clean_frame_burst": f1(y[keep], bp[inv][keep]),
             "clean_perburst": f1(bt[bkeep], bp[bkeep])}
+# usage: std_clean.py [name:seed ...]; default = the four standard runs with seed 2
+JOBS = [(a.split(":")[0], int(a.split(":")[1])) for a in sys.argv[1:]] or [(n, SEED) for n in ("baseline", "crops", "crops_ra_cb", "modelC")]
 def main():
     base = load_task(10, 5, image_dir=image_dir_for(448), require_files=True)
-    out = {}
-    for name in ("baseline", "crops", "crops_ra_cb", "modelC"):
+    out = json.loads(Path("run/std_clean.json").read_text()) if Path("run/std_clean.json").exists() else {}
+    for name, seed in JOBS:
+        tag = name if seed == SEED else f"{name}_seed{seed}"
         for split in ("official_ood", "random_burst"):
             full = name == "baseline"
-            cfg = load_config("configs/reference.yaml" if full else f"configs/std/{name}.yaml", {"split": split, "seed": SEED})
+            cfg = load_config("configs/reference.yaml" if full else f"configs/std/{name}.yaml", {"split": split, "seed": seed})
             if full: cfg["ckpt_dir"] = "/zfs/ai4good/groups/camera-traps/groupB/checkpoints"
             ctask = crop_task(base, split, "crops_s448")
             task = base if full else ctask; fold = load_fold(task, split)
             cidx = load_fold(ctask, split)["test"]
             assert (ctask.df["image_id"].iloc[cidx].to_numpy() == task.df["image_id"].iloc[fold["test"]].to_numpy()).all()
             idx = fold["test"]; df = task.df.iloc[idx]
-            f = PROBS / f"{name}_{split}.npz"
+            f = PROBS / f"{tag}_{split}.npz"
             if f.exists(): p = np.load(f)["p"].astype(np.float64)
             else:
                 try: model = load_trained(cfg, task, cfg["ckpt_dir"]).eval().to(dev)
@@ -55,8 +58,8 @@ def main():
             has_box = ctask.df.iloc[cidx]["file_name"].str.startswith("crops_s448/").to_numpy().astype(float)
             multi = pd.read_csv(MULTI[split])["burst_id"].to_numpy()
             burst = df["burst_id"].to_numpy(); assert np.isin(multi, burst).all(), "burst ids do not match"
-            out[f"{name}|{split}"] = r = scores(p, task.y[idx], burst, has_box, multi)
-            print(name, split, {k: round(v, 4) if isinstance(v, float) else v for k, v in r.items()}, flush=True)
+            out[f"{tag}|{split}"] = r = scores(p, task.y[idx], burst, has_box, multi)
+            print(tag, split, {k: round(v, 4) if isinstance(v, float) else v for k, v in r.items()}, flush=True)
             Path("run/std_clean.json").write_text(json.dumps(out, indent=1))
     print("ALL DONE", flush=True)
 if __name__ == "__main__": main()
