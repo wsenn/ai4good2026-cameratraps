@@ -39,6 +39,7 @@ from torch.utils.data import DataLoader
 from .data import (BackgroundSwapDataset, ImageDataset, build_transform, class_texts, crop_task,
                    image_dir_for, load_fold, load_task, make_loaders)
 from .models import build_model
+from .contrastive import BATCHES, projection_head, supcon
 from .swad import LossValley, ParameterAverage
 from .train_utils import (JSONL, PRED_DIR, RESULTS, config_key, find_result, fmt_secs,
                           group_name, load_config, per_camera_scores, progress, run_key,
@@ -285,6 +286,15 @@ def run_fold(cfg: dict) -> dict:
     loaders = make_loaders(task, fold, cfg["batch_size"], size, cfg.get("num_workers", 8),
                            train_tf, build_transform(size, False, model.mean, model.std),
                            train_ds)
+    con = cfg.get("supcon")       # SupCon on features(), with batches built for it (teammate's code)
+    if con:
+        ds = loaders["train"].dataset
+        batches = BATCHES[con["batches"]](ds.y, ds.d, task.classes, cfg["batch_size"],
+                                          len(loaders["train"]), cfg["seed"])
+        workers = cfg.get("num_workers", 8)
+        loaders["train"] = DataLoader(ds, batch_sampler=batches, num_workers=workers,
+                                      pin_memory=True, persistent_workers=workers > 0)
+        proj = projection_head(model.d_feat).to(device)
     print(f"{task.summary()}\nfold {cfg['split']}: "
           + "  ".join(f"{k}={len(v):,}" for k, v in fold.items()), flush=True)
     log = wandb_run(cfg)
@@ -295,8 +305,12 @@ def run_fold(cfg: dict) -> dict:
                                                                   model.std), cfg, device, amp)
         init_head = {k: v.detach().cpu().clone() for k, v in model.head.state_dict().items()}
 
-    opt = torch.optim.AdamW(param_groups(model, cfg), lr=cfg["lr"],
-                            weight_decay=cfg.get("weight_decay", 1e-4))
+    groups = param_groups(model, cfg)
+    if con:                       # the projection head: lr 1e-3, no weight decay
+        if not isinstance(groups, list):
+            groups = [{"params": list(groups)}]
+        groups.append({"params": proj.parameters(), "lr": 1e-3, "weight_decay": 0.0})
+    opt = torch.optim.AdamW(groups, lr=cfg["lr"], weight_decay=cfg.get("weight_decay", 1e-4))
     sched = lr_schedule(opt, cfg, cfg["epochs"] * len(loaders["train"]))
     # 1. Calculate exact class frequencies dynamically from the training split
     train_y = task.y[fold["train"]]
@@ -352,7 +366,13 @@ def run_fold(cfg: dict) -> dict:
             xb = xb.to(device, non_blocking=True)
             yb = yb.to(device, non_blocking=True)
             with torch.autocast("cuda", dtype=AMP_DTYPE, enabled=amp):
-                loss = crit(model(xb), yb)
+                if con:
+                    feats = model.features(xb)
+                    cam = domain.to(device) if con["batches"] == "camera" else None
+                    loss = crit(model.logits(feats), yb) + con["weight"] * supcon(
+                        proj(feats), yb, con["tau"], cam)
+                else:
+                    loss = crit(model(xb), yb)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             if cfg.get("grad_clip"):
