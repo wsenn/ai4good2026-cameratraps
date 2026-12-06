@@ -1,5 +1,7 @@
-# ref_crops_supcon_cam_resnet50.yaml with every crop of the same species a positive, also those
-# from the anchor's own camera (positives: all; there they were negatives).
+# ref_crops_supcon_cam_resnet50.yaml (SupCon B) with SWAD: the parameter
+# average over the val-loss valley replaces the best-val checkpoint, then BatchNorm statistics
+# are recomputed on 500 training batches. A val checkpoint every 800 steps of 32 = 25,600 crops,
+# as the ViT-B SWAD runs (200 steps of 128).
 # The reference config: resnet50 at 448px, matching the published WILDS ERM operating
 # point so these numbers stay comparable to the leaderboard. This is the config to report
 # a number from -- for day-to-day iteration, use fast.yaml instead.
@@ -26,9 +28,16 @@ min_cameras: 5
 crops: crops_s448            # train: every box >= 0.6; val/test: the top box
 supcon:
   batches: camera
-  positives: all
   weight: 0.5
   tau: 0.1
+swad:
+  enabled: true
+  checkpoint_steps: 800
+  n_converge: 3
+  n_tolerance: 6
+  tolerance_ratio: 0.3
+  device: cpu                # the running averages stay in host memory
+  bn_update_steps: 500
 size: 448                   # training / eval resolution the images are resized to
 height: 448                   # which prepared folder to read: data/images_h448/, built with
                               # `uv run python prepare.py --source <archive> --height 448`
@@ -50,7 +59,7 @@ device: null                  # null -> cuda if available, else cpu
 verbose: true                 # progress bar during each epoch, plus one summary line
                               # per epoch. The bar draws only on a terminal, never into
                               # the log file or a redirected run.
-pred_dir: results/preds       # where raw test predictions (.npz) are written
+pred_dir: results/preds_swad  # the npz name has no hash; keep it off the non-SWAD run
 log_dir: logs                  # every run also writes what it prints to
                                # logs/<split>-<model>-...-seed<n>-<run_key>.log.
                                # Always on; set to null to turn it off.

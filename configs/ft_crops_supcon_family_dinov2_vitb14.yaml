@@ -1,5 +1,6 @@
-# ft_crops_supcon_cam_dinov2_vitb14.yaml with every crop of the same species a positive, also those
-# from the anchor's own camera (positives: all; there they were negatives).
+# Box model on DINOv2 ViT-B/14: plain fine-tuning (random head at 10x lr) with
+# cross-entropy + 0.5 SupCon on family batches (A, iwildcam/contrastive.py); the plain-FT
+# counterpart of lpft_crops_supcon_family_dinov2_vitb14.yaml.
 split: official_ood
 seed: 0
 
@@ -14,8 +15,7 @@ weight_decay: 0.05
 wd_skip_1d: true
 crops: crops_s448            # train: every box >= 0.6; val/test: the top box
 supcon:
-  batches: camera
-  positives: all
+  batches: family
   weight: 0.5
   tau: 0.1
 grad_checkpointing: true     # memory only
