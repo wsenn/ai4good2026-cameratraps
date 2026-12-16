@@ -219,4 +219,4 @@ def run_fold(cfg: dict) -> dict:
 
 
 if __name__ == "__main__":
-    train_cli(run_fold, checkpoints=False)
+    train_cli(run_fold, trainer="pilots.swad", checkpoints=False)

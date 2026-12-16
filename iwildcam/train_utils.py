@@ -360,7 +360,7 @@ def wandb_run(cfg: dict):
     )
 
 
-def find_result(key: str) -> dict | None:
+def find_result(key: str, trainer: str) -> dict | None:
     """Look up an already-recorded run.
 
     Args:
@@ -375,7 +375,7 @@ def find_result(key: str) -> dict | None:
         if not line.strip():
             continue
         r = json.loads(line)
-        if r.get("run_key") == key:
+        if r.get("run_key") == key and r.get("trainer") == trainer:
             return r
     return None
 

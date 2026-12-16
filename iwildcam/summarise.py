@@ -43,7 +43,7 @@ from .train_utils import IGNORED_IN_KEY, JSONL, LOG_DIR, RESULTS
 
 # One row per run. Fixed order, so the CSV looks the same whatever the runs contain, and
 # so a column that only newer runs record still gets a place (left empty for the others).
-RUN_COLUMNS = ["status", "split", "model", "pretrained", "size", "height", "seed",
+RUN_COLUMNS = ["status", "trainer", "split", "model", "pretrained", "size", "height", "seed",
                "epochs", "epochs_done", "batch_size", "lr", "weight_decay", "n_params",
                "min_per_camera", "min_cameras",
                "n_classes", "n_train", "n_val", "n_test",
@@ -58,7 +58,7 @@ METRICS = ["val_macro_f1_present", "test_macro_f1_present", "test_macro_f1",
 
 # The settings that are the same for every seed of one config, kept beside the averages
 # so `by_config.csv` is readable without joining back to `runs.csv`.
-SETTINGS = ["split", "model", "pretrained", "size", "epochs"]
+SETTINGS = ["trainer", "split", "model", "pretrained", "size", "epochs"]
 
 # Core columns that live inside the config rather than beside the scores.
 FROM_CONFIG = ["lr", "weight_decay", "height"]
@@ -90,7 +90,10 @@ def hyperparameters(config: dict) -> dict:
             out.update({f"{key}.{sub}": v for sub, v in value.items()})
         else:
             out[key] = value
-    return out
+    return {
+        key: json.dumps(value, sort_keys=True) if isinstance(value, (list, dict)) else value
+        for key, value in out.items()
+    }
 
 
 # --- reading what the runs left behind --------------------------------------------------
@@ -313,6 +316,8 @@ def per_class_table(rows: list[dict], names: bool = True) -> pd.DataFrame:
     warned = False
     for r in rows:
         f1s, support = r.get("test_per_class_f1", []), r.get("test_support", [])
+        if f1s is None and support is None:
+            continue
         labels = class_names(r.get("min_per_camera", 10),
                              r.get("min_cameras", 5)) if names else ()
         if labels and len(labels) != len(f1s) and not warned:
@@ -320,7 +325,7 @@ def per_class_table(rows: list[dict], names: bool = True) -> pd.DataFrame:
                   f"metadata gives {len(labels)}; leaving those species unnamed")
             warned = True
         for i, (f1, n) in enumerate(zip(f1s, support)):
-            out.append({"run_key": r.get("run_key"), "config_key": r.get("config_key"),
+            out.append({"trainer": r.get("trainer"), "run_key": r.get("run_key"), "config_key": r.get("config_key"),
                         "split": r.get("split"), "model": r.get("model"),
                         "pretrained": r.get("pretrained"), "seed": r.get("seed"),
                         "class_index": i,

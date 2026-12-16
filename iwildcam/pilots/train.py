@@ -343,4 +343,4 @@ def run_fold(cfg: dict) -> dict:
 
 
 if __name__ == "__main__":
-    train_cli(run_fold, cv=True)
+    train_cli(run_fold, trainer="pilots.train", cv=True)

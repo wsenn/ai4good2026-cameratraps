@@ -173,7 +173,7 @@ def main() -> None:
         box = {s: has_box[fold[s]] for s in ("val", "test")}
     if a.full_config:
         _, ftask, ffold, flp = cached_log_probs(a.full_config, cfg["split"], a.full_alpha,
-                                                a.ckpt_dir)
+                                                a.ckpt_dir, a.seed, a.batch_size)
         for s in ("val", "test"):
             assert (ftask.df["image_id"].to_numpy()[ffold[s]]
                     == task.df["image_id"].to_numpy()[fold[s]]).all()

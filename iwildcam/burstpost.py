@@ -139,8 +139,9 @@ def main() -> None:
     t, _, task, _ = load_part(a.config, a.split, "test", a.ckpt_dir, a.seed, a.alpha, flip=not a.no_flip)
     stems = "+".join(Path(c).stem for c in a.config)
     seed = f"-seed{a.seed}" if a.seed is not None else ""
+    alpha = f"-a{a.alpha}" if a.alpha != 1.0 else ""
     suffix = "-no-flip" if a.no_flip else ""
-    out = a.out or RESULTS / "burstpost" / f"{stems}-{split}{seed}{suffix}"
+    out = a.out or RESULTS / "burstpost" / f"{stems}-{split}{seed}{alpha}{suffix}"
     chosen = choose_on_val(v, prior)
     names = np.array(task.classes)
     y, inv, df = t["y"], t["inv"], t["df"]

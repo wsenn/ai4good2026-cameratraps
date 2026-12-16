@@ -82,7 +82,9 @@ Replace `full_` with `clean_` for ResNet-50 or `filtered_` for DINOv2 to exclude
 This analysis uses test labels to select bursts. It cannot identify clean bursts at deployment.
 For tied labels, ResNet-50 uses the lowest class index. DINOv2 uses the first result of pandas `value_counts()`.
 
-Training appends completed runs to `results/runs.jsonl`. The trainers reuse matching runs, even when the checkpoint directory changes.
+Training appends completed runs to `results/runs.jsonl`. Each trainer reuses only its own matching runs.
+Older rows without a trainer remain in summaries. Training ignores them when it checks for completed runs.
+Changing the checkpoint directory alone does not trigger training.
 Keep each run with its original checkpoints and predictions. Start with empty output directories for new weights.
 Use `python -m iwildcam.summarise` for the training summaries in `results/summary/`.
 All supplied configurations disable external logging.
@@ -210,7 +212,8 @@ done
 For the three-seed linear-probe comparisons, use `lpft_crops`, `lpft_crops_supcon_family` and `lpft_crops_supcon_cam` as the prefixes.
 For each seed, pass the same `--seed` to both commands.
 For full-frame models, use `python -m iwildcam.posthoc --config "$cfg" --ckpt-dir checkpoints/dino` after training.
-Use `--alpha` to interpolate weights. Supply several crop configurations after `--config` in `iwildcam.burstpost` for an ensemble.
+Use `--alpha` to interpolate weights. The default burst output directory includes non-default weights, such as `-a0.5`.
+Supply several crop configurations after `--config` in `iwildcam.burstpost` for an ensemble.
 The background replacement variant with masks first needs `python prepare_masks.py --checkpoint models/sam/sam_vit_h_4b8939.pth`.
 Supply the SAM ViT-H weights separately. The target-camera variant uses unlabelled empty frames from held-out cameras.
 

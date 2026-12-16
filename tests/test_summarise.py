@@ -173,3 +173,29 @@ def test_runs_without_a_recorded_config_still_summarise(tmp_path):
     assert len(df) == 1
     assert pd.isna(df["lr"].iloc[0])
     assert df["test_macro_f1_present"].iloc[0] == 0.30
+
+
+def test_validation_only_runs_have_no_per_class_scores():
+    cv = dict(RUNS[0], split="cv5", test_per_class_f1=None, test_support=None)
+    table = summarise.per_class_table([cv, RUNS[2]], names=False)
+    assert table.run_key.tolist() == ["bbbb1111"] * 3
+
+
+def test_summary_handles_composite_settings(tmp_path, monkeypatch):
+    import sys
+
+    config = {"randaugment": [2, 9], "model_kwargs": {"overlay": {"b": 2, "a": 1}}}
+    runs = tmp_path / "runs.jsonl"
+    runs.write_text(json.dumps(dict(RUNS[0], config=config)) + "\n")
+    monkeypatch.setattr(sys, "argv", ["summarise", "--runs", str(runs), "--out", str(tmp_path),
+                                     "--no-logs", "--no-names"])
+    summarise.main()
+    row = pd.read_csv(tmp_path / "by_config.csv").iloc[0]
+    assert json.loads(row["randaugment"]) == [2, 9]
+    assert json.loads(row["model_kwargs.overlay"]) == {"a": 1, "b": 2}
+
+
+def test_trainers_keep_separate_seed_averages():
+    rows = [dict(RUNS[0], trainer="train"), dict(RUNS[1], trainer="edge.train")]
+    averages = summarise.by_config(summarise.runs_table(rows))
+    assert dict(zip(averages.trainer, averages.n_seeds)) == {"train": 1, "edge.train": 1}

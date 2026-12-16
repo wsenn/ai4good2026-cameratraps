@@ -7,7 +7,7 @@ import numpy as np
 from .train_utils import JSONL, RESULTS, find_result, load_config, run_key, tee_console
 
 
-def run_one(cfg: dict, run_fold) -> dict:
+def run_one(cfg: dict, run_fold, trainer: str) -> dict:
     """Train and evaluate one config, unless it has already been run.
 
     Each completed run is appended to `results/runs.jsonl` immediately, so a crash part
@@ -20,7 +20,7 @@ def run_one(cfg: dict, run_fold) -> dict:
         The result dict, either freshly computed or read back from `results/runs.jsonl`.
     """
     key = run_key(cfg)
-    cached = find_result(key)
+    cached = find_result(key, trainer)
     if cached is not None:
         print(
             f"skip (already in {JSONL.name}): {cfg.get('split')} "
@@ -29,13 +29,14 @@ def run_one(cfg: dict, run_fold) -> dict:
         return cached
     res = run_fold(cfg)
     res["run_key"] = key
+    res["trainer"] = trainer
     RESULTS.mkdir(parents=True, exist_ok=True)
     with JSONL.open("a") as fh:
         fh.write(json.dumps(res) + "\n")
     return res
 
 
-def train_cli(run_fold, *, cv=False, checkpoints=True) -> None:
+def train_cli(run_fold, *, trainer: str, cv=False, checkpoints=True) -> None:
     """Command-line entry point. Runs one config, once per seed, and prints a summary."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
@@ -85,6 +86,16 @@ def train_cli(run_fold, *, cv=False, checkpoints=True) -> None:
             "ckpt_dir": getattr(a, "ckpt_dir", None),
         },
     )
+    if trainer == "pilots.swad":
+        supported = {
+            "split", "seed", "model", "pretrained", "model_kwargs", "min_per_camera",
+            "min_cameras", "size", "height", "image_dir", "epochs", "batch_size",
+            "lr", "weight_decay", "swad", "amp", "num_workers", "device", "verbose",
+            "pred_dir", "log_dir", "wandb", "wandb_project",
+        }
+        unsupported = sorted(cfg.keys() - supported)
+        if unsupported:
+            ap.error(f"Unsupported settings for {trainer}: {', '.join(unsupported)}")
     seed_list = [int(s) for s in a.seeds.split(",")] if a.seeds else [cfg["seed"]]
 
     skip = {"test_per_class_f1", "test_support", "history", "swad_history", "test_per_camera"}
@@ -92,7 +103,7 @@ def train_cli(run_fold, *, cv=False, checkpoints=True) -> None:
     for sd in seed_list:
         run_cfg = dict(cfg, seed=sd)
         with tee_console(run_cfg) as log_file:
-            res = run_one(run_cfg, run_fold)
+            res = run_one(run_cfg, run_fold, trainer)
             scores.append(res["test_macro_f1_present"])
             print(json.dumps({k: v for k, v in res.items() if k not in skip}, indent=2))
         if log_file is not None:

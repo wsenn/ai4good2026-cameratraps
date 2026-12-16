@@ -56,7 +56,7 @@ def test_original_and_mirrored_scores_are_distinct(tmp_path, monkeypatch):
     monkeypatch.setattr(burstpost, "DATA", tmp_path)
     monkeypatch.setattr(burstpost, "RESULTS", tmp_path)
     monkeypatch.setattr(burstpost, "cached_log_probs", lambda *args: (cfg, task, fold, probs))
-    for args, suffix, expected in [([], "", 0.0), (["--no-flip"], "-no-flip", 1.0)]:
+    for args, suffix, expected in [([], "", 0.0), (["--no-flip"], "-no-flip", 1.0), (["--alpha", "0.5"], "-a0.5", 0.0)]:
         monkeypatch.setattr(sys, "argv", ["burstpost", "--config", "test.yaml", *args])
         burstpost.main()
         path = tmp_path / "burstpost" / f"test-official_ood{suffix}" / "scores.csv"
