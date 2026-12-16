@@ -378,7 +378,8 @@ The averaging code follows [SWAD](https://github.com/khanrc/swad).
 | Source revision | Contribution |
 | --- | --- |
 | `6f508d8` | Group starter and experiment records |
-| `6382d36` | ResNet-50 comparisons, scoring, CPU quantization and camera counts |
+| `7a4e8fc` | ResNet-50 training, scoring, CPU quantization and camera counts |
+| `49b9ce6` | Additional ResNet-50 configurations, complete test image checks and the unweighted baseline |
 | `01e5152` | DINOv2, backbone screening, contrastive learning and burst analysis |
 | `696a2ff` | Crop variants, teacher training, distillation and CPU scripts |
 | `911dfcf` and `fa5b426` | Full-frame SWAD and frozen BatchNorm |
