@@ -390,8 +390,3 @@ The training loops share model construction, data loading and optimization helpe
 The DINOv2 and ResNet trainers retain their respective averaging and BatchNorm procedures.
 Changes in hardware, pretrained weights and external packages can affect scores and timing.
 A successful test run does not verify GPU training, the reported scores or CPU performance.
-
-## AI use
-
-OpenAI Codex assisted with code integration, cleanup, dependency repairs, tests and these instructions.
-Google Gemini assisted with review.
