@@ -1,0 +1,48 @@
+split: official_ood
+
+seed: 0
+
+model: resnet50
+pretrained: true
+
+model_kwargs:
+  dropout: 0.0
+  freeze_bn: false
+
+min_per_camera: 10
+min_cameras: 5
+
+crops: crops_s448
+supcon:
+  batches: camera
+  weight: 0.5
+  tau: 0.1
+swad:
+  enabled: true
+  checkpoint_steps: 800
+  n_converge: 3
+  n_tolerance: 6
+  tolerance_ratio: 0.3
+  device: cpu
+  bn_update_steps: 500
+size: 448
+height: 448
+
+image_dir: null
+
+epochs: 12
+batch_size: 32
+lr: 0.0001
+weight_decay: 0.0001
+
+amp: false
+
+num_workers: 8
+device: null
+verbose: true
+
+pred_dir: results/preds_swad
+log_dir: logs
+
+wandb: false
+wandb_project: ai4good-iwildcam

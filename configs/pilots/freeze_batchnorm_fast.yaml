@@ -1,0 +1,30 @@
+split: official_ood
+seed: 0
+
+model: resnet18
+pretrained: true
+model_kwargs:
+  dropout: 0.0
+
+  freeze_bn: true
+
+min_per_camera: 10
+min_cameras: 5
+
+size: 224
+height: 224
+image_dir: null
+epochs: 10
+batch_size: 128
+lr: 0.0001
+weight_decay: 0.0001
+
+amp: true
+num_workers: 8
+device: null
+verbose: true
+pred_dir: results/preds
+log_dir: logs
+
+wandb: false
+wandb_project: ai4good-iwildcam

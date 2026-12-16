@@ -14,3 +14,21 @@ logs/
 
 # Weights & Biases run directories (offline runs and cached artefacts)
 wandb/
+.ruff_cache/
+.DS_Store
+*.pt
+*.pth
+*.safetensors
+*.onnx
+*.npz
+*.zip
+*.part
+.env
+models/
+ckpt/
+ckpt_std/
+checkpoints/
+lp/
+run/std_probs/
+run/std_extras/
+run/*.json

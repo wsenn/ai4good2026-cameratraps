@@ -1,0 +1,33 @@
+split: official_ood
+seed: 0
+
+model: vit_base_patch16_siglip_224.v2_webli
+pretrained: true
+model_kwargs: {}
+
+lr: 0.00001
+head_lr_mult: 10
+weight_decay: 0.05
+wd_skip_1d: true
+lr_schedule: cosine
+warmup_steps: 500
+grad_clip: 1.0
+
+min_per_camera: 10
+min_cameras: 5
+
+size: 224
+height: 224
+image_dir: null
+epochs: 10
+batch_size: 128
+
+amp: true
+num_workers: 8
+device: null
+verbose: true
+pred_dir: results/preds
+log_dir: logs
+
+wandb: false
+wandb_project: ai4good-iwildcam

@@ -1,0 +1,34 @@
+split: official_ood
+seed: 0
+
+model: bioclip
+pretrained: true
+model_kwargs:
+  zeroshot_head: true
+  quick_gelu: true
+  text_type: taxon_common
+
+lr: 0.00001
+weight_decay: 0.1
+lr_schedule: cosine
+warmup_steps: 500
+grad_clip: 1.0
+
+min_per_camera: 10
+min_cameras: 5
+
+size: 224
+height: 224
+image_dir: null
+epochs: 10
+batch_size: 128
+
+amp: true
+num_workers: 8
+device: null
+verbose: true
+pred_dir: results/preds
+log_dir: logs
+
+wandb: false
+wandb_project: ai4good-iwildcam

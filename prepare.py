@@ -9,9 +9,9 @@ You supply the archive; this resizes it. Get it from Kaggle -- competition
 
 Then point this script at the folder holding `train/`:
 
-    uv run python prepare.py --source ~/iWildCam2020 --check       # count what is there
-    uv run python prepare.py --source ~/iWildCam2020 --height 224  # 6.7 GB, iterate on this
-    uv run python prepare.py --source ~/iWildCam2020 --height 448  # 23.7 GB, report on this
+    uv run python prepare.py --source "$ARCHIVE" --check       # count what is there
+    uv run python prepare.py --source "$ARCHIVE" --height 224  # 6.7 GB, iterate on this
+    uv run python prepare.py --source "$ARCHIVE" --height 448  # 23.7 GB, report on this
 
 **Both halves are prepared.** `train/` (217,959 images) is the labelled half, and the task
 is built from it. `test/` (62,894 images) is the 2020 competition's own held-out set: its

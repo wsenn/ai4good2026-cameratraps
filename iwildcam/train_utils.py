@@ -37,8 +37,6 @@ PRED_DIR = RESULTS / "preds"
 LOG_DIR = ROOT / "logs"
 
 
-# --- reproducibility and per-camera reporting -----------------------------------------
-
 def set_seed(seed: int) -> None:
     """Seed Python, NumPy and torch so a run is reproducible.
 
@@ -83,12 +81,9 @@ def per_camera_scores(pred: np.ndarray, true: np.ndarray,
     return sorted(rows, key=lambda r: -r["n"])
 
 
-# --- run identity: one hash per run, one per config ------------------------------------
-
-# Everything that changes what a run computes. Anything not in here is either recorded
-# output, a property of the machine, or logging -- never of the experiment.
 IGNORED_IN_KEY = {"device", "num_workers", "verbose", "amp", "out", "image_dir",
-                  "wandb", "wandb_project", "log_dir"}
+                  "wandb", "wandb_project", "log_dir", "ckpt_dir", "grad_checkpointing",
+                  "save_val_outputs", "val_output_dir", "accum_steps"}
 
 
 def _fingerprint(d: dict, ignore: set[str]) -> str:
@@ -147,8 +142,28 @@ def _stem(cfg: dict) -> str:
     Returns:
         A stem like `official_ood-resnet18-224-pre-e10`.
     """
-    return (f"{cfg['split']}-{cfg['model']}-{cfg.get('size', 448)}"
+    stem = (f"{cfg['split']}-{cfg['model']}-{cfg.get('size', 448)}"
             f"-{'pre' if cfg.get('pretrained', True) else 'scratch'}-e{cfg['epochs']}")
+    return "-".join([stem, *option_tags(cfg)])
+
+
+def option_tags(cfg: dict) -> list[str]:
+    """Readable tags for the options of `experiments.py` that a config sets; none by
+    default, so a run with no option keeps its old name."""
+    tags = []
+    if cfg.get("split") == "cv5":
+        tags.append(f"fold{cfg.get('cv_fold')}")
+    if cfg.get("train_weights") is not None:
+        tags.append(f"w-{Path(cfg['train_weights']).stem}")
+    if cfg.get("max_per_visit") is not None:
+        tags.append(f"visit{cfg['max_per_visit']}")
+    if cfg.get("class_mix_of_visit_limit") is not None:
+        tags.append(f"mixvisit{cfg['class_mix_of_visit_limit']}")
+    if cfg.get("fda_beta") is not None:
+        tags.append(f"fda{cfg['fda_beta']}p{cfg.get('fda_p', 0.5)}")
+    if cfg.get("focus_lambda") is not None:
+        tags.append(f"focus{cfg['focus_lambda']}")
+    return tags
 
 
 def group_name(cfg: dict) -> str:
@@ -182,11 +197,6 @@ def run_name(cfg: dict) -> str:
     return f"{_stem(cfg)}-seed{cfg['seed']}-{run_key(cfg)[:8]}"
 
 
-# --- what a run shows on screen -------------------------------------------------------
-
-# The real terminal, grabbed at import time -- before `tee_console` swaps `sys.stderr` for
-# a stream that also writes to the log file. Progress bars go here so their thousands of
-# carriage-return redraws stay on screen and out of `logs/<run_name>.log`.
 CONSOLE = sys.stderr
 
 
@@ -224,8 +234,6 @@ def fmt_secs(seconds: float) -> str:
         return f"{seconds:.1f}s"
     return f"{int(seconds // 60)}m{int(seconds % 60):02d}s"
 
-
-# --- always-on local logging ----------------------------------------------------------
 
 class _Tee:
     """Writes every line to several streams at once.
@@ -304,16 +312,11 @@ def tee_console(cfg: dict):
         try:
             yield path
         except BaseException:
-            # The interpreter prints the traceback only after this block has restored the
-            # streams, so a crashing run would otherwise leave a log that stops mid-epoch
-            # with no reason given. Write it here, while the file is still open.
             traceback.print_exc(file=fh)
             raise
         finally:
             sys.stdout, sys.stderr = out, err
 
-
-# --- optional Weights & Biases logging --------------------------------------------------
 
 class _NoLogger:
     """Stands in for a W&B run when logging is off, so the loop needs no `if`."""
@@ -345,7 +348,7 @@ def wandb_run(cfg: dict):
         return _NoLogger()
     try:
         import wandb
-    except ImportError as e:                                   # pragma: no cover
+    except ImportError as e:
         raise SystemExit("--wandb needs the extra: uv sync --extra wandb") from e
     return wandb.init(
         project=os.environ.get("WANDB_PROJECT") or cfg.get("wandb_project",
@@ -355,10 +358,6 @@ def wandb_run(cfg: dict):
         job_type=cfg["split"],
         config={**cfg, "config_key": config_key(cfg), "run_key": run_key(cfg)},
     )
-
-
-# --- resume: never lose a completed run to a crash ------------------------------------
-# The keys themselves are defined above, next to the W&B grouping that reuses them.
 
 
 def find_result(key: str) -> dict | None:
@@ -380,8 +379,6 @@ def find_result(key: str) -> dict | None:
             return r
     return None
 
-
-# --- configs --------------------------------------------------------------------------
 
 def load_config(path: str, overrides: dict) -> dict:
     """Read a YAML config and apply command-line overrides.

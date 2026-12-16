@@ -1,0 +1,41 @@
+amp: true
+batch_size: 128
+cb_beta: 0.999
+ckpt_dir: null
+crops: crops_s224_conf02
+device: null
+epochs: 10
+height: 224
+image_dir: null
+log_dir: logs
+lr: 0.0001
+min_cameras: 5
+min_per_camera: 10
+model: resnet18
+model_kwargs:
+  dropout: 0.0
+  freeze_bn: false
+num_workers: 8
+pred_dir: results/preds
+pretrained: true
+randaugment:
+- 2
+- 9
+seed: 0
+size: 224
+split: official_ood
+swad:
+  bn_update_steps: 500
+  checkpoint_steps: 100
+  enabled: false
+  n_converge: 3
+  n_tolerance: 6
+  tolerance_ratio: 0.3
+train_subset:
+  cameras: 24
+  per_camera: 400
+  pool_min: 800
+verbose: true
+wandb: false
+wandb_project: ai4good-iwildcam
+weight_decay: 0.0001

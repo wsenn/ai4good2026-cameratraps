@@ -10,3 +10,8 @@ cache/
 *.parquet
 metadata_raw/
 extras/
+crops_*/
+weights/
+train/
+test/
+iwildcam*.json

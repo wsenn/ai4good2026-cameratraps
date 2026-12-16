@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,11 +34,7 @@ from torchvision.transforms import v2
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 
-# Image files do NOT live in the repo. `prepare.py` writes resized copies into
-# data/images_h<H>/; set IWILDCAM_DATA_ROOT to keep them on another disk.
 IMG_ROOT = Path(os.environ.get("IWILDCAM_DATA_ROOT", DATA))
-# 224 to match `prepare.py`'s default, so a bare `prepare.py --source X` and a bare
-# `load_task()` agree about where the images are.
 DEFAULT_HEIGHT = int(os.environ.get("IWILDCAM_HEIGHT", 224))
 
 
@@ -58,16 +55,11 @@ def image_dir_for(height: int = DEFAULT_HEIGHT) -> Path:
 
 IMG_DIR = image_dir_for()
 
-# ImageNet statistics. These are fixed constants of the pretrained backbone, not
-# statistics of our training set, so using them leaks nothing about held-out cameras.
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
 EMPTY = "empty"
 
-# Annotator fallbacks and camera-operation markers, not animals: not a visual category a
-# model can learn, so each would score near zero and depress macro F1 for a reason
-# unrelated to transfer. WILDS drops exactly these categories too.
 JUNK_CATEGORIES = {"motorcycle", "unknown", "unidentifiable", "misfire", "start", "end"}
 
 
@@ -88,9 +80,9 @@ class Task:
         image_dir: folder the JPEGs are read from.
     """
 
-    df: pd.DataFrame           # labelled rows: one per image, `empty` and junk removed
-    empty: pd.DataFrame        # the unlabelled pool: `empty` frames, no species label
-    classes: list[str]         # index -> species name
+    df: pd.DataFrame
+    empty: pd.DataFrame
+    classes: list[str]
     image_dir: Path
 
     @property
@@ -225,6 +217,66 @@ def load_task(min_per_camera: int = 10, min_cameras: int = 5,
                 classes=classes, image_dir=img_dir)
 
 
+def crop_task(task: Task, split: str, crop_dir: str | Path) -> Task:
+    """The task on MegaDetector box crops (`prepare_crops.py`), as the iWildCam 2021 winners
+    train and apply their box model (github.com/alcunha/iwildcam2021ufam).
+
+    In the train part of `split` every crop of an image becomes a row with its image's label,
+    camera and sequence, and an image without a box keeps its full frame (`_explode_bboxes`).
+    In val and test each image keeps exactly one row -- its most confident box, else the full
+    frame (`_prepare_bboxes`) -- so scores stay per image, comparable with full-image runs and
+    fusable with them row by row (val and test rows keep the order of `task.df`).
+
+    Args:
+        task: the full-image task; its `image_dir` supplies the full-frame fallbacks.
+        split: the fold whose train part is exploded, e.g. `"official_ood"`.
+        crop_dir: folder written by `prepare_crops.py`, absolute or relative to `data/`.
+
+    Returns:
+        A `Task` reading from `data/`, `file_name` relative to it. Train crops also carry
+        where their box sits in the crop (`_box_in_crop`); other rows have NaN there.
+    """
+    crop_dir = DATA / crop_dir
+    index = pd.read_csv(crop_dir / "index.csv")
+    index["file"] = crop_dir.name + "/" + index["file"]
+    df = task.df.copy()
+    df["file_name"] = task.image_dir.name + "/" + df["file_name"]
+    train = df[df[split] == "train"]
+    box = index[["image_id", "rank", "file", "x", "y", "w", "h"]].rename(
+        columns={k: f"box_{k}" for k in "xywh"})
+    exploded = train.drop(columns="file_name").merge(box, on="image_id", how="left")
+    exploded["file_name"] = exploded["file"].fillna(
+        exploded["image_id"].map(train.set_index("image_id")["file_name"]))
+    exploded[BOX_COLS] = _box_in_crop(exploded)
+    held = df[df[split] != "train"].copy()
+    top = index[index["rank"] == 0].set_index("image_id")["file"]
+    held["file_name"] = held["image_id"].map(top).fillna(held["file_name"])
+    out = pd.concat([exploded[list(df.columns) + BOX_COLS], held], ignore_index=True)
+    empty = task.empty.copy()
+    empty["file_name"] = task.image_dir.name + "/" + empty["file_name"]
+    return Task(df=out, empty=empty, classes=task.classes, image_dir=DATA)
+
+
+BOX_COLS = ["bx0", "by0", "bx1", "by1", "side_h"]
+
+
+def _box_in_crop(rows: pd.DataFrame) -> np.ndarray:
+    """Where each row's box (`box_x, box_y, box_w, box_h`, normalised) sits in the square crop
+    that `prepare_crops.square_box` cuts around it in the `width x height` frame:
+    `(x0, y0, x1, y1)` as fractions of the crop side, and the crop side over the frame
+    height. NaN without a box.
+    """
+    x, y, w, h = (rows[f"box_{k}"].to_numpy(float) for k in "xywh")
+    W, H = rows["width"].to_numpy(float), rows["height"].to_numpy(float)
+    side = np.minimum(np.maximum(np.maximum(np.round(w * W), np.round(h * H)), 1),
+                      np.minimum(W, H))
+    left = np.minimum(np.maximum(0, np.round((x + w / 2) * W) - side // 2), W - side)
+    top = np.minimum(np.maximum(0, np.round((y + h / 2) * H) - side // 2), H - side)
+    return np.stack([np.clip((x * W - left) / side, 0, 1), np.clip((y * H - top) / side, 0, 1),
+                     np.clip(((x + w) * W - left) / side, 0, 1),
+                     np.clip(((y + h) * H - top) / side, 0, 1), side / H], 1)
+
+
 FOLDS = ("official_ood", "random_burst")
 
 
@@ -234,10 +286,10 @@ def load_fold(task: Task, name: str = "official_ood") -> dict[str, np.ndarray]:
     The folds are fixed, stored as a column per fold in the metadata.
 
     `official_ood` holds out 48 whole cameras as test and 32 more as validation: no image
-    from a test or validation camera is anywhere in training. 
+    from a test or validation camera is anywhere in training.
     `random_burst` is the in-distribution reference: the same cameras can appear in train,
       val, and test. Images from the same burst are never split across train, val, and test.
-    
+
     The drop in performance from 'random_burst' to `official_ood` is the gap the project is about.
     Both split samples per whole bursts, never single images.
 
@@ -264,16 +316,44 @@ def load_taxonomy(path: Path | None = None) -> pd.DataFrame:
     """Read the taxonomy: the genus, family, order and class of each species.
 
     Nothing uses this by default.
-    This is extra information you could use to improve your model. 
+    This is extra information you could use to improve your model.
 
     Args:
         path: taxonomy file to read. Defaults to the shipped `data/taxonomy.csv`.
 
     Returns:
-        DataFrame indexed by species name, with `genus`, `family`, `order`, `class`.
+        DataFrame indexed by species name, with `kingdom` ... `genus`, the binomial
+        `species` and the English `common_name`.
     """
     df = pd.read_csv(path or (DATA / "taxonomy.csv"))
-    return df.set_index("query")[["genus", "family", "order", "class"]]
+    return df.set_index("query")[["kingdom", "phylum", "class", "order", "family", "genus",
+                                  "species", "common_name"]]
+
+
+def class_texts(classes, text_type: str = "common") -> list[str]:
+    """One text per class, for a zero-shot head.
+
+    Args:
+        classes: species names, e.g. `task.classes`.
+        text_type: `"common"`, the English common name (what CLIP is prompted with), or
+            `"taxon_common"`, BioCLIP's best format: "Animalia Chordata Mammalia ...
+            Aepyceros melampus with common name impala", down to the label's rank
+            (`taxon_common_name` in bioclip-2 src/imageomics/naming_eval.py).
+
+    Returns:
+        The texts, in the order of `classes`.
+    """
+    tax = load_taxonomy().loc[list(classes)]
+    if text_type == "common":
+        return list(tax["common_name"])
+    texts = []
+    for _, r in tax.iterrows():
+        ranks = [r[c].capitalize() for c in ("kingdom", "phylum", "class", "order", "family",
+                                             "genus") if isinstance(r[c], str)]
+        if isinstance(r["species"], str):
+            ranks.append(r["species"].split()[-1].lower())
+        texts.append(" ".join(ranks) + " with common name " + r["common_name"])
+    return texts
 
 
 def official_test_cameras(path: Path | None = None) -> list[int]:
@@ -287,11 +367,6 @@ def official_test_cameras(path: Path | None = None) -> list[int]:
     """
     data = json.loads((path or (DATA / "official_test_cameras.json")).read_text())
     return list(data["cameras"])
-
-
-# --- datasets -------------------------------------------------------------------------
-
-
 
 
 class ImageDataset(Dataset):
@@ -324,6 +399,79 @@ class ImageDataset(Dataset):
     def __getitem__(self, i):
         """Return `(image, label, domain)` for item `i`."""
         im = Image.open(self.image_dir / self.names[i]).convert("RGB")
+        return self.transform(im), int(self.y[i]), int(self.d[i])
+
+
+def _is_gray(im: Image.Image, thr: float = 4.0) -> bool:
+    """True for an infrared or grayscale frame: channels differ by < `thr` on average."""
+    a = np.asarray(im.resize((64, 64)), dtype=np.float32)
+    return float((abs(a[..., 0] - a[..., 1]) + abs(a[..., 1] - a[..., 2])).mean() / 2) < thr
+
+
+class BackgroundSwapDataset(ImageDataset):
+    """Box crops whose surroundings are swapped for an empty frame's, for training.
+
+    With probability `p` a crop (a `crop_task` train row) is pasted onto a square cut from an
+    empty frame: a camera drawn uniformly from `empty` (one with thousands of empty frames
+    weighs as much as one with a single frame), one of its frames, then a square at a random
+    position, 0.75-1.33 times the side the crop's own square has in its frame. What is pasted
+    is the MegaDetector box rectangle, or the animal's pixels when `mask_dir` holds a mask
+    `<crop name>.png`. Gray crops get a grayscale background; colour crops only colour ones.
+    Full frames (no box) and crops with no usable background pass through unchanged.
+    """
+
+    def __init__(self, task: Task, idx: np.ndarray, transform, empty: pd.DataFrame,
+                 p: float = 0.5, mask_dir: str | Path | None = None, tries: int = 5):
+        """Wrap the train split of a `crop_task`.
+
+        Args:
+            task, idx, transform: as `ImageDataset`.
+            empty: the empty frames to cut backgrounds from, rows of `task.empty`. Read at
+                448 px (`image_dir_for(448)`) whatever the training height.
+            p: probability of swapping a crop's background.
+            mask_dir: folder of animal masks, absolute or relative to `data/`; None pastes
+                the box rectangle.
+            tries: frames drawn before giving up on a colour background for a colour crop.
+        """
+        super().__init__(task, idx, transform)
+        rows = task.df.iloc[idx]
+        self.box = rows[BOX_COLS].to_numpy(np.float64)
+        self.bg = [[Path(f).name for f in g["file_name"]] for _, g in empty.groupby("location")]
+        self.bg_dir = image_dir_for(448)
+        self.mask_dir = DATA / mask_dir if mask_dir else None
+        self.p, self.tries = p, tries
+
+    def _background(self, side_h: float, gray: bool):
+        for _ in range(self.tries):
+            cam = self.bg[random.randrange(len(self.bg))]
+            im = Image.open(self.bg_dir / cam[random.randrange(len(cam))]).convert("RGB")
+            if gray or not _is_gray(im):
+                break
+        else:
+            return None
+        if gray:
+            im = im.convert("L").convert("RGB")
+        W, H = im.size
+        side = int(min(max(16, side_h * H * random.uniform(0.75, 4 / 3)), W, H))
+        left, top = random.randint(0, W - side), random.randint(0, H - side)
+        return im.crop((left, top, left + side, top + side))
+
+    def __getitem__(self, i):
+        """Return `(image, label, domain)` for item `i`, its background swapped with prob. p."""
+        im = Image.open(self.image_dir / self.names[i]).convert("RGB")
+        x0, y0, x1, y1, side_h = self.box[i]
+        if not np.isnan(side_h) and random.random() < self.p:
+            bg = self._background(side_h, _is_gray(im))
+            if bg is not None:
+                bg = bg.resize(im.size, Image.BILINEAR)
+                S = im.width
+                mask = self.mask_dir and self.mask_dir / (Path(self.names[i]).stem + ".png")
+                if mask and mask.exists():
+                    bg.paste(im, (0, 0), Image.open(mask).convert("L").resize(im.size))
+                else:
+                    box = (round(x0 * S), round(y0 * S), round(x1 * S), round(y1 * S))
+                    bg.paste(im.crop(box), box[:2])
+                im = bg
         return self.transform(im), int(self.y[i]), int(self.d[i])
 
 
@@ -391,7 +539,27 @@ def unlabelled_frames(task: Task, cameras=None, size: int = 448,
     return UnlabelledDataset(task.image_dir, list(e["file_name"]), transform, size)
 
 
-def build_transform(size: int, train: bool = False) -> v2.Compose:
+class LowResolution:
+    """With probability `p`, shrink a square image to a side drawn uniformly from
+    `[lo, hi]` pixels; the pipeline's resize then scales it back up.
+
+    Imitates a small, distant animal, whose box has fewer pixels in the photo than the model
+    input. Only square images are touched: box crops are square, full frames never are.
+    """
+
+    def __init__(self, p: float, lo: int, hi: int):
+        self.p, self.lo, self.hi = p, lo, hi
+
+    def __call__(self, im: Image.Image) -> Image.Image:
+        if im.width != im.height or torch.rand(()) >= self.p:
+            return im
+        side = int(torch.randint(self.lo, self.hi + 1, ()))
+        return im.resize((side, side), Image.BILINEAR) if side < im.width else im
+
+
+def build_transform(size: int, train: bool = False, mean=IMAGENET_MEAN,
+                    std=IMAGENET_STD, randaugment=None, grayscale: float = 0.0,
+                    lowres=None) -> v2.Compose:
     """The image pipeline: a PIL image in, a normalised `(3, size, size)` tensor out.
 
     Augmentation goes here. Only a random horizontal flip is applied, and only when
@@ -402,17 +570,32 @@ def build_transform(size: int, train: bool = False) -> v2.Compose:
     Args:
         size: side length in pixels of the square output.
         train: include the training augmentation. Leave false for val and test.
+        mean, std: normalisation constants. Use the backbone's own (`model.mean`,
+            `model.std`); CLIP, for one, was not trained with ImageNet's.
+        randaugment: `(num_ops, magnitude)` with magnitude out of 10, as the TF RandAugment
+            the iWildCam 2021 winners use (6, 2); applied after the flip, train only.
+        grayscale: probability of turning a train image gray (3 channels kept). Night frames
+            are infrared gray, and several species are seen mostly in colour in train but gray
+            in test.
+        lowres: `(p, lo, hi)` for `LowResolution`, train only: box crops shrunk to lo..hi
+            pixels before the resize, as small animals are on new cameras.
 
     Returns:
         A `v2.Compose` transform.
     """
     aug = [v2.RandomHorizontalFlip(p=0.5)] if train else []
+    if train and grayscale:
+        aug.append(v2.RandomGrayscale(p=grayscale))
+    if train and randaugment:
+        num_ops, magnitude = randaugment
+        aug.append(v2.RandAugment(num_ops=num_ops, magnitude=magnitude, num_magnitude_bins=11))
     return v2.Compose([
+        *([LowResolution(*lowres)] if train and lowres else []),
         v2.Resize((size, size), interpolation=v2.InterpolationMode.BILINEAR),
         *aug,
-        v2.ToImage(),                              # PIL -> uint8 tensor, (3, H, W)
-        v2.ToDtype(torch.float32, scale=True),     # uint8 0..255 -> float 0..1
-        v2.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+        v2.ToImage(),
+        v2.ToDtype(torch.float32, scale=True),
+        v2.Normalize(mean=mean, std=std),
     ])
 
 
@@ -421,7 +604,10 @@ PREFETCH_FACTOR = 2
 
 def make_loaders(task: Task, fold: dict[str, np.ndarray], batch_size: int = 32,
                  size: int = 448, num_workers: int = 8,
-                 train_transform=None, eval_transform=None) -> dict[str, DataLoader]:
+                 train_transform=None, eval_transform=None,
+                 train_dataset: Dataset | None = None,
+                 train_sampler=None,
+                 val_dataset: Dataset | None = None) -> dict[str, DataLoader]:
     """Build one DataLoader per split of a fold, with the right transform on each.
 
     The train loader augments and shuffles. Val and test get a fixed pipeline and no
@@ -439,6 +625,12 @@ def make_loaders(task: Task, fold: dict[str, np.ndarray], batch_size: int = 32,
         eval_transform: pipeline for val and test. Defaults to `build_transform(size)`.
             Augmenting here changes what the score means, so leave it alone unless that
             is the point (test-time augmentation).
+        train_dataset: a dataset for the train split instead of `ImageDataset` with
+            `train_transform`, e.g. a `BackgroundSwapDataset`.
+        train_sampler: a sampler for the train split instead of shuffling, e.g. a
+            `VisitLimitSampler`.
+        val_dataset: a dataset for the val split instead of `ImageDataset` with
+            `eval_transform`, e.g. one that also yields the box masks of `focus_lambda`.
 
     Returns:
         `{"train": loader, "val": loader, "test": loader}`.
@@ -450,9 +642,12 @@ def make_loaders(task: Task, fold: dict[str, np.ndarray], batch_size: int = 32,
     loaders = {}
     for split, idx in fold.items():
         is_train = split == "train"
-        ds = ImageDataset(task, idx, train_transform if is_train else eval_transform)
+        given = train_dataset if is_train else val_dataset if split == "val" else None
+        ds = (given if given is not None
+              else ImageDataset(task, idx, train_transform if is_train else eval_transform))
         loaders[split] = DataLoader(
-            ds, batch_size=batch_size, shuffle=is_train,
+            ds, batch_size=batch_size, shuffle=is_train and train_sampler is None,
+            sampler=train_sampler if is_train else None,
             num_workers=num_workers, pin_memory=True, drop_last=False,
             persistent_workers=is_train and num_workers > 0,
             prefetch_factor=PREFETCH_FACTOR if num_workers else None)
