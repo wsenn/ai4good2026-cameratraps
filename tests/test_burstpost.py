@@ -31,17 +31,17 @@ def test_repeat_counts_same_box_counts_once():
 
 def test_original_and_mirrored_scores_are_distinct(tmp_path, monkeypatch):
     import sys
-    from types import SimpleNamespace
 
     import pandas as pd
 
     from iwildcam import burstpost
+    from iwildcam.data import Task
 
     df = pd.DataFrame({
-        "image_id": ["a", "b"], "burst_id": [0, 1],
+        "image_id": ["a", "b"], "burst_id": [0, 1], "y": [0, 1],
         "file_name": ["crops/a.jpg", "crops/b.jpg"],
     })
-    task = SimpleNamespace(df=df, y=np.array([0, 1]), n_classes=2, classes=["a", "b"])
+    task = Task(df=df, empty=pd.DataFrame(), classes=["a", "b"], image_dir=tmp_path)
     fold = {k: np.arange(2) for k in ("train", "val", "test")}
     probs = {}
     for part in ("val", "test"):
