@@ -89,7 +89,7 @@ All supplied configurations disable external logging.
 
 ## ResNet-50 and the 26 comparison runs
 
-Model C (smallest gap) combines crops, RandAugment, class-balanced loss and SWAD parameter averaging.
+The combined ResNet-50 configuration uses crops, RandAugment, class-balanced loss and SWAD parameter averaging.
 Each run uses 448-pixel inputs, batch size 32 and at most 12 epochs.
 The reference uses unweighted cross-entropy. The original October reference omitted `cb_beta`.
 This version restores the unweighted default. The later default of 0.9999 produces a different comparison.
@@ -120,7 +120,7 @@ Two separate configurations lack final scores in the original results.
 
 ## ResNet-50 on an x86 CPU
 
-Use the seed 2 checkpoints of Model C (smallest gap).
+Use the seed 2 checkpoints from the combined ResNet-50 configuration.
 INT8 calibration uses 500 training rows. Select an available CPU core for the timing command.
 The original timing used core 120, one thread and batch size 1.
 
@@ -146,7 +146,7 @@ The percentile uses the evaluated set. It does not define a calibrated deploymen
 
 ## DINOv2-L with DeepFaune weights
 
-Model A (best score) starts with the DeepFaune initiative's [v1.3 weights](https://huggingface.co/Addax-Data-Science/Deepfaune_v1.3) under CC BY-SA 4.0.
+DINOv2-L starts with the DeepFaune initiative's [v1.3 weights](https://huggingface.co/Addax-Data-Science/Deepfaune_v1.3) under CC BY-SA 4.0.
 The team removed the `base_model.` prefix and the 34-class classifier.
 Use the team's converted backbone if available. Otherwise, prepare the backbone from the public release.
 
@@ -222,11 +222,12 @@ The duplicate analysis counts identical photographs separately from the main bur
 
 ## EfficientNet-Lite0 on a CPU
 
-Model B (small and fast) distils a ResNet-50 teacher into `tf_efficientnet_lite0`.
+The report describes a DINOv2-L teacher for the EfficientNet-Lite0 student.
+The commands below use the ResNet-50 teacher from the available training configuration.
 Keep separate teacher and student weights for each split. Use the team's original checkpoints for historical scoring.
 The available teacher configuration uses full frames, RandAugment and a class-balance parameter of 0.99.
 The student files do not establish which teacher checkpoint or command produced them.
-The following commands use that teacher configuration and the student script's defaults. They give a reconstruction.
+Use these commands to test the training procedure. They cannot establish the reported score.
 
 ```bash
 for split in official_ood random_burst; do
