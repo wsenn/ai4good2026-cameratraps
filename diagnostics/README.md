@@ -15,7 +15,21 @@ Detections leave 13,086 frames from 31 cameras.
 The probe uses 512 features from the frozen ImageNet ResNet18 without PCA.
 Each split assigns half of each camera's bursts to fit the scaler and logistic regression with `C=0.1`.
 The other bursts measure balanced accuracy.
-The reported means over split seeds 1 through 5 were 66.3% for background only and 35.5% for animals only.
+The original five splits gave 66.3% balanced accuracy for backgrounds and 35.5% for animals.
+A local fit on the same features with scikit-learn 1.9.0 gave 66.4% and 35.5%.
+
+## Choose the OOD seed 0 checkpoint
+
+Masking and Grad-CAM used different weights under the same filename, `official_ood-resnet18-224-pre-e10-seed0-5b6f0dd4.pt`.
+Check the original files with `sha256sum` and keep them separate.
+The commands below use these local names.
+
+| Local name | SHA-256 of the original checkpoint |
+| --- | --- |
+| `mask-ood0.pt` | `38cb15ca30ed2aa04bfbb40df7d33236b87bf7cf9430294e090ce1d5fd7e2b4d` |
+| `gradcam-ood0.pt` | `2416557d366ff0b7918c1e65a321c83b2c7935d96fb021daa8e8c65d9d6f64d8` |
+
+Fresh training can produce different weights and scores.
 
 ## Test masking
 
@@ -24,7 +38,7 @@ Pass each split's checkpoints in seed order 0, 1, 2.
 
 ```sh
 python -m diagnostics.masking --split random_burst --checkpoints id0.pt id1.pt id2.pt
-python -m diagnostics.masking --split official_ood --checkpoints ood0.pt ood1.pt ood2.pt
+python -m diagnostics.masking --split official_ood --checkpoints mask-ood0.pt ood1.pt ood2.pt
 ```
 
 Each command prints per-seed and mean `f1_box` for full frames, animals only, and background only.
@@ -35,7 +49,7 @@ Both masking tests replace hidden pixels with the rounded ImageNet mean color be
 ## Grad-CAM
 
 ```sh
-python -m diagnostics.gradcam --checkpoint ood0.pt
+python -m diagnostics.gradcam --checkpoint gradcam-ood0.pt
 ```
 
 Use the `official_ood` seed 0 baseline on all 13,130 detected validation frames, without the camera-type filter.
