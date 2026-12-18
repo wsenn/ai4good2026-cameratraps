@@ -13,6 +13,19 @@ We compare predictions for one image with predictions that combine images from t
 | ResNet-18, camera count, frozen BatchNorm and SWAD | [Earlier comparisons](#earlier-comparisons) | `results/runs.jsonl` and `results/summary/` |
 | Camera probe, image masking and Grad-CAM | [Diagnostic instructions](diagnostics/README.md) | See the diagnostic instructions |
 
+## Repository layout
+
+- `iwildcam/`: Core training, scoring and data modules (`train.py`, `posthoc.py`, `burstpost.py`, `contrastive.py`, `swad.py`, `data.py`, `models.py`). Separate subpackages isolate each experiment track's training loop and BatchNorm or SWAD procedure: `iwildcam/dinov2/` (DINOv2 training and SWAD), `iwildcam/edge/` (teacher training, student distillation, ONNX export, CPU evaluation and burst inspection in `inspect_bursts.py`), and `iwildcam/pilots/` (ResNet-18 pilot methods and full-frame SWAD).
+- `diagnostics/`: Background-shortcut diagnostics (camera probe, masking and Grad-CAM; see [diagnostics/README.md](diagnostics/README.md)).
+- `configs/`: YAML experiment configurations under `std/`, `dinov2/`, `edge/`, `pilots/`, `modelC/`, `camcount/`, plus `reference.yaml` and `fast.yaml`.
+- `run/`: ResNet-50 scoring, CPU/INT8 benchmarking and summary runners (`std_clean.py`, `std_extras.py`, `std_clean_int8.py`, `summary.py`, and log-probability inference helper `lp.py`).
+- `scripts/`: Dataset helper scripts (`make_nobox_weights.py` and visual Fourier swap helper `fda_examples.py`).
+- `notebooks/`: Exploratory data analysis (`01_data_explo.ipynb`) and burst duplicate audit (`02_bursts_and_duplicates.ipynb`).
+- `data/`: Fixed split definitions, camera lists and taxonomy (see [data/README.md](data/README.md)).
+- `prepare.py`, `prepare_crops.py`, `prepare_masks.py`: Image resizing, MegaDetector crop extraction and SAM mask preparation scripts.
+- `assets/`: Static figure assets and generator (`make_figures.py`).
+- `tests/`: Automated unit and protocol tests (`python -m pytest -q`).
+
 ## Set up the environment
 
 Run the commands in Bash from the repository root. Use a separate checkout for each independent reproduction.

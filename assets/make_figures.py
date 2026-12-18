@@ -32,7 +32,9 @@ def _emoji(codepoint: str) -> np.ndarray:
 ANIMALS = [_emoji("\U0001F412"), _emoji("\U0001F418"), _emoji("\U0001F993")]  # monkey, elephant, zebra
 
 fig, ax = plt.subplots(figsize=(11.5, 6.35), dpi=DPI)
-ax.set_xlim(0, W); ax.set_ylim(0, H); ax.axis("off")
+ax.set_xlim(0, W)
+ax.set_ylim(0, H)
+ax.axis("off")
 PX_PER_UNIT = fig.get_size_inches()[0] * DPI / W
 
 

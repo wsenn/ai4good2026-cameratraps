@@ -11,10 +11,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args()
     B = 0.999
-    mine = [json.loads(l) for l in open("results/runs.jsonl")]
+    mine = [json.loads(line) for line in open("results/runs.jsonl")]
     shared_file = Path("results/shared_runs.jsonl")
     shared = (
-        [json.loads(l) for l in shared_file.read_text().splitlines()] if shared_file.exists() else []
+        [json.loads(line) for line in shared_file.read_text().splitlines()] if shared_file.exists() else []
     )
 
     def get(swad, split, seed):

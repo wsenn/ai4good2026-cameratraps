@@ -195,10 +195,10 @@ def main() -> None:
             fused = a.weight * tta + (1 - a.weight) * full
             out["full model, flip TTA"] = full.argmax(1)
             out[f"fused {a.weight}/{1 - a.weight:.1f}, flip TTA"] = fused.argmax(1)
-            out[f"fused + seq averaging"] = sequence_average(fused, seq[s])
-            out[f"fused + seq averaging over boxes"] = sequence_average(fused, seq[s], box[s])
-            out[f"fused + burst averaging"] = sequence_average(fused, burst[s])
-            out[f"fused + burst averaging over boxes"] = sequence_average(fused, burst[s], box[s])
+            out["fused + seq averaging"] = sequence_average(fused, seq[s])
+            out["fused + seq averaging over boxes"] = sequence_average(fused, seq[s], box[s])
+            out["fused + burst averaging"] = sequence_average(fused, burst[s])
+            out["fused + burst averaging over boxes"] = sequence_average(fused, burst[s], box[s])
         return out
 
     cams = task.camera[fold["test"]]
